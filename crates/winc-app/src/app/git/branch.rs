@@ -341,6 +341,14 @@ pub(crate) fn stash_ops(index: usize, busy: bool) -> Vec<MenuEntry> {
     ops
 }
 
+/// 日志里一条储藏的菜单：一级只有「储藏…」，二级是应用、应用并删除和删除（见 [`stash_ops`]）。
+///
+/// 日志列表里每条储藏占一行，菜单不必再按储藏分（对比 [`stash_menu`]）。
+pub(crate) fn log_stash_menu(index: usize, busy: bool) -> Vec<MenuEntry> {
+    let ops = stash_ops(index, busy);
+    vec![MenuEntry::Submenu(t!("git-stash-ops").to_owned(), ops)]
+}
+
 /// 全部储藏的菜单，每条一个子菜单（见 [`stash_ops`]）：提交视图里储藏多到列不下时弹出。
 pub(crate) fn stash_menu(stashes: &[Stash], busy: bool) -> Vec<MenuEntry> {
     let mut menu: Vec<_> = stashes

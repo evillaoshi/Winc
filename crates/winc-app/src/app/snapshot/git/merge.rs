@@ -853,12 +853,14 @@ fn merge_review_app(name: &str, dark: bool) -> Option<(App, PathBuf)> {
     }
     assert!(app.run_action(Action::GitShowLog));
     paint(&mut app);
-    // 最新的提交就是刚完成的合并。
-    {
+    // 最新的提交就是刚完成的合并；列表最前面是模板里储藏的更改，跳过它们。
+    let merge = {
         let view = app.editor.active().unwrap().log.as_deref().unwrap();
-        assert_eq!(view.commits[0].parents.len(), 2);
-    }
-    app.press_log(LogTarget::Row(0));
+        let merge = view.stash_rows();
+        assert_eq!(view.commits[merge].parents.len(), 2);
+        merge
+    };
+    app.press_log(LogTarget::Row(merge));
     paint(&mut app);
     app.press_log(LogTarget::File(0));
     Some((app, dir))

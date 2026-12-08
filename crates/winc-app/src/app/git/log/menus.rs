@@ -6,7 +6,7 @@ use winc_i18n::t;
 
 use super::*;
 use crate::app::NoticeKind;
-use crate::app::input::context_menu::CommitActions;
+use crate::app::input::context_menu::{CommitActions, MenuTarget};
 
 /// 返回引用 `reference` 的标签名；不是标签时返回 `None`。
 pub(in crate::app) fn tag_name(reference: &Ref) -> Option<&str> {
@@ -59,20 +59,27 @@ impl App {
         });
     }
 
-    /// 右键点在日志的一个提交上：选中它，返回它的提交号。
-    pub(in crate::app) fn log_context_target(&mut self, x: f32, y: f32) -> Option<String> {
+    /// 右键点在日志的提交或储藏上：选中它，返回菜单的目标。
+    ///
+    /// 点的是储藏时目标是 [`MenuTarget::LogStash`]（记下储藏提交的提交号，编号会随储藏的增删
+    /// 改变）。
+    pub(in crate::app) fn log_context_target(&mut self, x: f32, y: f32) -> Option<MenuTarget> {
         if !self.log_active() {
             return None;
         }
-        let (LogTarget::Row(row) | LogTarget::Avatar(row)) =
-            crate::layout::hit(&self.hits.log, x, y)?
-        else {
-            return None;
-        };
-        self.focus = self.log_focus();
-        self.select_log_row(row);
-        let view = self.log_view()?;
-        Some(view.commits.get(row)?.oid.clone())
+        match crate::layout::hit(&self.hits.log, x, y)? {
+            LogTarget::Row(row) | LogTarget::Avatar(row) => {
+                self.focus = self.log_focus();
+                self.select_log_row(row);
+                let view = self.log_view()?;
+                let commit = view.commits.get(row)?;
+                Some(match view.stash(&commit.oid) {
+                    Some(stash) => MenuTarget::LogStash(stash.oid.clone()),
+                    None => MenuTarget::LogCommit(commit.oid.clone()),
+                })
+            }
+            _ => None,
+        }
     }
 
     /// 右键点在日志里选中的一段提交上：返回这一段的提交号，新的在前；点在这一段以外时返回

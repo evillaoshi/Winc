@@ -617,6 +617,16 @@ impl App {
                 }
                 _ => {}
             },
+            // 日志里的一条储藏：按弹出菜单时记下的那份储藏找（提交号不随编号改变）。
+            MenuTarget::LogStash(oid) => {
+                if let MenuCommand::GitStashOp(op, _) = command
+                    && let Some(stash) = (menu.stashes.iter())
+                        .find(|stash| stash.oid == *oid)
+                        .cloned()
+                {
+                    self.run_stash_op(op, stash);
+                }
+            }
             MenuTarget::CommitMore => self.run_commit_more_command(command),
             // 按弹出菜单时记下的那份储藏找：菜单开着的时候储藏的编号可能已经变了。
             MenuTarget::StashRow(_) | MenuTarget::StashList => {

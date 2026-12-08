@@ -240,6 +240,16 @@ impl Stash {
             (self.message.strip_prefix("WIP on ")).or_else(|| self.message.strip_prefix("On "))?;
         rest.split_once(": ").map(|(branch, _)| branch)
     }
+
+    /// 说明里分支之后的正文：日志列表里这一行显示的说明。
+    ///
+    /// 「WIP on main: abc1234 补充说明」→「abc1234 补充说明」，「On main: 试一下」→「试一下」；
+    /// 说明里没有「分支: 」时是整条说明。
+    pub fn subject(&self) -> &str {
+        self.message
+            .split_once(": ")
+            .map_or(self.message.as_str(), |(_, rest)| rest)
+    }
 }
 
 /// 日志按分支筛选时的范围：全部分支、仅本地分支或仅远程分支。

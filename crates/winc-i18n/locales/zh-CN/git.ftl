@@ -65,6 +65,7 @@ git-history-card-added = +{ $count }
 git-history-card-removed = −{ $count }
 git-history-card-failed = 无法读取更改的文件
 git-stash-group = 储藏
+git-stash-ops = 储藏…
 git-peek-more-files = 还有 { $count } 个文件
 git-stash-more = 另有 { $count } 个储藏…
 git-stash-too-many = Windows 上一次储藏的文件过多。请选中整个文件夹，或分几次储藏。

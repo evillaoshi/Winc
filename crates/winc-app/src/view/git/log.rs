@@ -26,7 +26,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use cpui_render::{Font, Stroke};
 use winc_core::graph::GraphRow;
 use winc_editor::git::log::LogView;
-use winc_editor::git::{BranchScope, Change, Commit, Ref};
+use winc_editor::git::{BranchScope, Change, Commit, Ref, Stash};
 use winc_i18n::t;
 
 use crate::app::Focus;
@@ -202,11 +202,7 @@ pub(in crate::view) fn draw_log(app: &mut App, frame: &mut Frame<'_>, id: Docume
     app.git.log.runs = runs;
 
     // 列表的滚动条紧贴列表右边缘。
-    let top = {
-        let view = app.log_document(id).and_then(|d| d.log.as_deref());
-        let extra = view.is_some_and(|v| app.log_uncommitted(v) > 0);
-        LOG_LIST_PAD + if extra { lh } else { 0.0 }
-    };
+    let top = app.log_list_top();
     let content = editor_content_height(rows, parts.list.h, lh) + top;
     // 面板中的日志有自己的滚动条，拖动时不作用于编辑区的文档。
     let area = match app.git.panel.docked {
@@ -604,6 +600,105 @@ fn draw_uncommitted(
     hits.push((band.intersect(list), LogTarget::Uncommitted));
 }
 
+/// 一行储藏要画的东西。
+struct StashRow<'a> {
+    /// 储藏本身：名字用来画徽章。
+    stash: &'a Stash,
+    /// 它在 `commits` 里合成的那一行。
+    commit: &'a Commit,
+    /// 行号，即 `commits` 的下标。
+    row: usize,
+    /// 这一行的上沿（窗口坐标，逻辑像素）。
+    y: f32,
+}
+
+/// 绘制列表上方的一条储藏。
+///
+/// 储藏不在提交图里：行首画一个空心圆点，说明区末尾是 `stash@{0}` 徽章；储藏不记作者，作者
+/// 一列留空，时间、提交号与提交行对齐。点击、右键与提交行相同。
+#[allow(clippy::too_many_arguments)]
+fn draw_stash_row(
+    app: &App,
+    frame: &mut Frame<'_>,
+    row: StashRow<'_>,
+    (text_x, (author_x, (date_x, date_w), hash_x)): (f32, (f32, (f32, f32), f32)),
+    (columns, show, now): (Columns, f32, i64),
+    (graph_x, drawn): (f32, bool),
+    (selected, focused, list): (bool, bool, Rect),
+    hits: &mut Vec<(Rect, LogTarget)>,
+) {
+    let p = &*app.palette;
+    let lh = app.fonts.line_height;
+    let (y, i) = (row.y, row.row);
+    let rect = Rect::new(list.x, y, list.w, lh);
+    let band = Rect::new(list.x + 4.0, y, list.w - 8.0, lh);
+    let hovered = matches!(app.pointer.hover, Hover::Log(LogTarget::Row(r) | LogTarget::Avatar(r)) if r == i);
+    let fill = row_color(p, selected, focused, hovered);
+    if let Some(color) = fill {
+        frame.rect_clipped(band, RADIUS_ROW, color, list);
+    }
+    // 行首的空心圆点，画法与「未提交的更改」那一行相同：它不在这张提交图的线上。
+    if drawn {
+        let (cx, cy) = (graph_x + LANE / 2.0, y + lh / 2.0);
+        let r = 3.25;
+        let dot = Rect::new(cx - r, cy - r, 2.0 * r, 2.0 * r);
+        frame.rect_clipped(dot, r, p.text_dim, list);
+        let inner = r - GRAPH_LINE;
+        let hole = Rect::new(cx - inner, cy - inner, 2.0 * inner, 2.0 * inner);
+        // 圆内露出行的底面（选中、悬停时是行的高亮色）。
+        frame.surface_clipped(hole, inner, fill.unwrap_or(p.editor_bg), list);
+    }
+    // 说明从提交行同一列开始；`stash@{0}` 徽章排在说明区末尾，与引用徽章同一个位置。
+    let subject_end = author_x - 12.0;
+    let room = ((subject_end - text_x) * BADGE_SHARE).max(0.0);
+    let name = Badge {
+        text: row.stash.name.clone(),
+        fill: p.text_muted.alpha(p.text_muted.a * 0.16),
+        ink: p.text_muted,
+        mark: None,
+    };
+    let fitted = fit_badges(app, frame, std::slice::from_ref(&name), room);
+    let badges_w = badges_width(app, frame, &fitted);
+    let gap = if fitted.is_empty() {
+        0.0
+    } else {
+        BADGE_GAP * 2.0
+    };
+    // 悬停时说明放不下就伸到列表右边缘，与提交行一致。
+    let full = frame.measure(Font::ui(app.fonts.ui), &row.commit.subject);
+    let spill = hovered && text_x + full + gap + badges_w > subject_end;
+    let row_end = if spill {
+        list.right() - SCROLLBAR_HIT - 4.0
+    } else {
+        subject_end
+    };
+    let badges_x = row_end - badges_w;
+    let end = badges_x - gap;
+    let badge_clip = Rect::new(list.x, y, row_end - list.x, lh).intersect(list);
+    draw_badges(app, frame, (badges_x, rect), &fitted, badge_clip);
+    let clip = Rect::new(list.x, y, end - list.x, lh).intersect(list);
+    let subject = truncate_end(frame, &row.commit.subject, app.fonts.ui, (end - text_x).max(0.0));
+    ui_text(frame, app, text_x, rect, &subject, p.text, clip);
+    if !spill {
+        // 储藏不记作者：作者一列留空，时间和提交号照常画。
+        draw_author_and_time(
+            app,
+            frame,
+            row.commit,
+            (author_x, (date_x, date_w), hash_x, rect, show),
+            Columns {
+                author: None,
+                ..columns
+            },
+            now,
+            list,
+            hits,
+            i,
+        );
+    }
+    hits.push((band.intersect(list), LogTarget::Row(i)));
+}
+
 fn draw_list(
     app: &App,
     frame: &mut Frame<'_>,
@@ -682,24 +777,60 @@ fn draw_list(
     // 一条线时高亮该线：点击后沿该线跳转，高亮用于提示跳转目标。
     let line = match app.pointer.hover {
         Hover::Log(LogTarget::Line(_, l)) => Some(l),
+        // 选中的是储藏时不高亮任何线：储藏不在提交图里。
         _ => view
             .selected
+            .filter(|i| *i >= view.stash_rows())
             .filter(|_| view.compare.is_none())
             .and_then(|i| view.graph.get(i))
             .map(|g| g.line),
     };
 
-    // 工作区有改动时，第一个提交上方增加一行「未提交的更改」。
+    // 提交上方依次是「未提交的更改」（工作区有改动时）与各条储藏，各自占一行。
     let uncommitted = app.log_uncommitted(view);
-    let top = LOG_LIST_PAD + if uncommitted > 0 { lh } else { 0.0 };
+    let upper = usize::from(uncommitted > 0);
+    let stashes = view.stash_rows();
+    let top = LOG_LIST_PAD + (upper + stashes) as f32 * lh;
+    // 提交上方第 `k` 行的上沿。
+    let above_y = |k: usize| list.y + LOG_LIST_PAD + (k as f64 - scroll) as f32 * lh;
     if uncommitted > 0 {
-        let y = list.y + LOG_LIST_PAD - (scroll * f64::from(lh)) as f32;
         let lane = (!graphless)
             .then(|| head_lane(view).map(|(lane, color)| (graph_x, lane, color)))
             .flatten();
+        // 储藏行占着最前面几行时 `HEAD` 的行号不是 0：那时不画连到第一个提交的短线。
         let head_first = view.head_row() == Some(0);
         let graph = (lane, head_first);
-        draw_uncommitted(app, frame, (list, y, text_x), graph, uncommitted, hits);
+        draw_uncommitted(
+            app,
+            frame,
+            (list, above_y(0), text_x),
+            graph,
+            uncommitted,
+            hits,
+        );
+    }
+    // 储藏行：行号是它在 `commits` 里的下标，选中、详情和点击都按提交行处理。
+    for j in 0..stashes {
+        let (Some(stash), Some(commit)) = (view.stash_at(j), view.commits.get(j)) else {
+            continue;
+        };
+        let row = StashRow {
+            stash,
+            commit,
+            row: j,
+            y: above_y(upper + j),
+        };
+        let selected = view.selected == Some(j);
+        draw_stash_row(
+            app,
+            frame,
+            row,
+            (text_x, (author_x, (date_x, date_w), hash_x)),
+            (columns, show, now),
+            (graph_x, !graphless),
+            (selected, focused, list),
+            hits,
+        );
     }
 
     let cuts = match graphless {

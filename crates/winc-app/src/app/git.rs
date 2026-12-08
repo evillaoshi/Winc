@@ -1232,6 +1232,8 @@ impl App {
                     if let Some(refs) = outcome.refs {
                         let before = std::mem::replace(&mut self.git.branches, refs.branches);
                         self.git.stashes = refs.stashes;
+                        // 储藏增删（应用、弹出、删除）不改 `HEAD`：日志列表里的储藏行在这里跟上。
+                        self.sync_log_stashes();
                         self.git.tags = refs.tags;
                         self.git.recent_branches = refs.recent_branches;
                         self.git.remotes = refs.remotes;

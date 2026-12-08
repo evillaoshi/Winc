@@ -78,6 +78,7 @@ git-stash-more = { $count ->
 }
 git-stash-too-many = Too many files are selected to stash at once on Windows. Select whole folders, or stash in several parts.
 git-peek-no-files = No changes to show
+git-stash-ops = Stash…
 git-stash-apply = Apply
 git-stash-pop = Pop
 git-stash-drop = Drop

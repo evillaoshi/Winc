@@ -156,6 +156,98 @@ fn the_head_row_is_noted_as_commits_arrive() {
     assert_eq!(view.head_row(), Some(0));
 }
 
+/// 一条储藏：默认在 `b` 上、说明是「WIP on main: 说明」。
+fn stash(index: usize, oid: &str, message: &str) -> Stash {
+    Stash {
+        name: format!("stash@{{{index}}}"),
+        oid: oid.to_owned(),
+        parents: vec!["b".to_owned()],
+        time: 1_780_000_000,
+        local: "2026-05-29 03:06".to_owned(),
+        message: message.to_owned(),
+    }
+}
+
+/// 储藏排在提交前面：占 `commits` 的前几行，不算取回来的提交，重取时不离场。
+#[test]
+fn stashes_sit_in_front_of_the_commits_and_are_not_fetched_ones() {
+    let mut view = LogView::new();
+    view.set_stashes(vec![stash(0, "s0", "WIP on main: abc1234 半成品")]);
+    // 还没取回提交时就已经有储藏行，合成提交的说明去掉「WIP on 分支: 」。
+    assert_eq!(view.stash_rows(), 1);
+    assert_eq!(view.commits.len(), 1);
+    assert_eq!(view.graph.len(), 1);
+    assert_eq!(view.commits[0].oid, "s0");
+    assert_eq!(view.commits[0].subject, "abc1234 半成品");
+    assert_eq!(view.stash_at(0).map(|s| s.name.as_str()), Some("stash@{0}"));
+    assert!(view.stash_at(1).is_none());
+    assert!(view.stash("s0").is_some());
+    assert!(view.stash("c").is_none());
+    // 下一批从头取：储藏行不算取回来的提交。
+    assert_eq!(view.next_skip(), 0);
+
+    // 第一批到达：储藏行留在最前面，提交接在后面；下一批从提交个数继续。
+    let mut head = commit("c", &["b"]);
+    head.refs.push(Ref::Head("main".into()));
+    load(&mut view, vec![head, commit("b", &[])]);
+    assert_eq!(view.commits.len(), 3);
+    assert_eq!(view.graph.len(), 3);
+    assert_eq!(view.stash_rows(), 1);
+    assert_eq!(view.commits[1].oid, "c");
+    assert_eq!(view.head_row(), Some(1), "`HEAD` 的行号含储藏行");
+    assert_eq!(view.next_skip(), 2);
+
+    // 重取：储藏行照旧显示；第一批到达后仍在最前面。
+    view.reset();
+    assert!(view.stale);
+    assert_eq!(view.stash_rows(), 1);
+    load(&mut view, vec![commit("d", &["c"])]);
+    assert_eq!(view.commits.len(), 2);
+    assert_eq!(view.commits[0].oid, "s0");
+    assert_eq!(view.commits[1].oid, "d");
+
+    // 重取失败：提交清空，储藏行留着。
+    view.reset();
+    let request = view.begin().unwrap();
+    view.finish(request.generation, Err("还没有提交".into()));
+    assert_eq!(view.stash_rows(), 1);
+    assert_eq!(view.commits.len(), 1);
+    assert_eq!(view.commits[0].oid, "s0");
+
+    // 储藏都没了：储藏行去掉，剩下的提交还在。
+    view.set_stashes(Vec::new());
+    assert_eq!(view.stash_rows(), 0);
+    assert!(view.commits.is_empty());
+}
+
+/// 储藏增删时选中的提交不变：储藏行多一行、少一行，选中的提交只换了行号。
+#[test]
+fn changing_the_stashes_keeps_the_selected_commit() {
+    let mut view = LogView::new();
+    load(&mut view, vec![commit("c", &["b"]), commit("b", &[])]);
+    view.selected = Some(1);
+    assert_eq!(view.selected_oid(), Some("b"));
+
+    // 多了一条储藏：选中的提交往下挪一行。
+    view.set_stashes(vec![
+        stash(0, "s0", "On main: 第一条"),
+        stash(1, "s1", "On main: 第二条"),
+    ]);
+    assert_eq!(view.selected, Some(3));
+    assert_eq!(view.selected_oid(), Some("b"));
+
+    // 储藏减少到一条：行号跟着减。
+    view.set_stashes(vec![stash(0, "s0", "On main: 第一条")]);
+    assert_eq!(view.selected, Some(2));
+    assert_eq!(view.selected_oid(), Some("b"));
+
+    // 选中的就是储藏本身：仍然选中它。
+    view.selected = Some(0);
+    assert_eq!(view.selected_oid(), Some("s0"));
+    view.set_stashes(Vec::new());
+    assert_eq!(view.selected, None);
+}
+
 /// 提交是否在 `HEAD` 上按父提交判断；列表连不起来时说不准。
 #[test]
 fn commits_on_head_follow_the_parents() {

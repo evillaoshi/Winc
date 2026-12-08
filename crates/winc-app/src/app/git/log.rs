@@ -745,6 +745,8 @@ impl App {
     ///
     /// 正在读取或已全部读取时不做任何操作。
     pub(crate) fn load_log(&mut self, id: DocumentId) {
+        // 储藏行和提交一起取：打开日志、换仓库、重取之前先放上当前的储藏。
+        self.sync_log_stashes();
         let Some(root) = self.log_root(id) else {
             return;
         };
@@ -864,11 +866,38 @@ impl App {
     ///
     /// 距离为 [`LOG_LIST_PAD`]，显示「未提交的更改」一行时再加一行的高度。
     pub(crate) fn log_list_top(&self) -> f32 {
-        let extra = self
-            .log_doc()
-            .and_then(|d| d.log.as_deref())
-            .is_some_and(|v| self.log_uncommitted(v) > 0);
-        LOG_LIST_PAD + if extra { self.fonts.line_height } else { 0.0 }
+        LOG_LIST_PAD + self.log_above_rows() as f32 * self.fonts.line_height
+    }
+
+    /// 日志列表里第一个提交上方还有几行：「未提交的更改」一行（工作区有改动时）加上各条储藏。
+    pub(crate) fn log_above_rows(&self) -> usize {
+        let Some(view) = self.log_doc().and_then(|d| d.log.as_deref()) else {
+            return 0;
+        };
+        let uncommitted = usize::from(self.log_uncommitted(view) > 0);
+        uncommitted + view.stash_rows()
+    }
+
+    /// 把当前的储藏列表交给各个日志标签，让它们在列表上方列出储藏。
+    ///
+    /// 只交给同一个仓库的日志（储藏属于当前仓库）；列表没变时
+    /// [`LogView::set_stashes`](winc_editor::git::log::LogView::set_stashes) 直接返回。
+    pub(in crate::app) fn sync_log_stashes(&mut self) {
+        let (root, stashes) = (self.git.root.clone(), self.git.stashes.clone());
+        let docs = self
+            .git
+            .panel
+            .docs
+            .iter_mut()
+            .chain(&mut self.editor.documents);
+        for doc in docs {
+            let Some(view) = doc.log.as_deref_mut() else {
+                continue;
+            };
+            if view.root == root {
+                view.set_stashes(stashes.clone());
+            }
+        }
     }
 
     /// 选中当前日志标签中的第 `row` 个提交，使其在列表中可见，并在后台读取其详情。

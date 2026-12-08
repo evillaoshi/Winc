@@ -133,8 +133,8 @@ impl App {
                 MenuTarget::BranchOps(index)
             } else if let Some(oids) = self.log_range_context_target(x, y) {
                 MenuTarget::LogCommits(oids)
-            } else if let Some(oid) = self.log_context_target(x, y) {
-                MenuTarget::LogCommit(oid)
+            } else if let Some(target) = self.log_context_target(x, y) {
+                target
             } else {
                 return;
             };
@@ -186,8 +186,8 @@ impl App {
             MenuTarget::BranchOps(index)
         } else if let Some(oids) = self.log_range_context_target(x, y) {
             MenuTarget::LogCommits(oids)
-        } else if let Some(oid) = self.log_context_target(x, y) {
-            MenuTarget::LogCommit(oid)
+        } else if let Some(target) = self.log_context_target(x, y) {
+            target
         } else if let Some(id) = self.diff_gutter_at(x, y) {
             MenuTarget::DiffGutter(id)
         } else if let Some((id, right)) = self.diff_context_target(x, y) {
@@ -229,8 +229,14 @@ impl App {
     ///
     /// 目标文档已不存在时不弹出。
     pub(in crate::app) fn open_context_menu(&mut self, target: MenuTarget, at: (f32, f32)) {
-        // 提交菜单里的操作都在日志所在的仓库里做：先换到这个仓库，菜单按它的分支列出。
-        if matches!(target, MenuTarget::LogCommit(_) | MenuTarget::LogCommits(_)) {
+        // 日志里的菜单（提交、一段提交、储藏、未提交的更改）的操作都在日志所在的仓库里做：
+        // 先换到这个仓库，菜单按它的分支、储藏列出。
+        if matches!(
+            target,
+            MenuTarget::LogCommit(_)
+                | MenuTarget::LogCommits(_)
+                | MenuTarget::LogStash(_)
+        ) {
             self.follow_log_root();
         }
         if let MenuTarget::Terminal(id, _) | MenuTarget::TerminalTab(id) = &target
@@ -863,6 +869,16 @@ impl App {
                 search_result_menu((m.is_none(), dir, named, inside), g.replace_open)
             }
             MenuTarget::CommitMore => self.commit_more_menu(),
+            // 日志里的一条储藏：一级「储藏…」，二级是应用、应用并删除、删除。
+            MenuTarget::LogStash(oid) => {
+                let index = (self.git.stashes.iter()).position(|stash| &stash.oid == oid);
+                index.map_or_else(Vec::new, |index| {
+                    crate::app::git::branch::log_stash_menu(
+                        index,
+                        self.git.branch.running.is_some(),
+                    )
+                })
+            }
             MenuTarget::StashRow(i) => {
                 crate::app::git::branch::stash_ops(*i, self.git.branch.running.is_some())
             }
@@ -1024,7 +1040,8 @@ impl App {
             | MenuTarget::DiffGutter(..)
             | MenuTarget::Markdown(_)
             | MenuTarget::LogCommit(_)
-            | MenuTarget::LogCommits(_) => Context::Editor,
+            | MenuTarget::LogCommits(_)
+            | MenuTarget::LogStash(_) => Context::Editor,
             MenuTarget::Terminal(..) | MenuTarget::TerminalTab(_) => Context::Terminal,
             MenuTarget::SearchResult(..) => Context::Panel,
             MenuTarget::CommitFile(_) | MenuTarget::Repository(_) => Context::Changes,
@@ -1119,7 +1136,7 @@ impl App {
             MenuTarget::LogCommit(_) | MenuTarget::HistoryCommit(_) => {
                 (self.git.branches.clone(), Vec::new())
             }
-            MenuTarget::StashRow(_) | MenuTarget::StashList => {
+            MenuTarget::StashRow(_) | MenuTarget::StashList | MenuTarget::LogStash(_) => {
                 (Vec::new(), self.git.stashes.clone())
             }
             _ => Default::default(),

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use winc_core::graph::{Graph, GraphRow};
 
-use crate::git::{Commit, CommitFile, LogQuery, Ref};
+use crate::git::{Commit, CommitFile, LogQuery, Ref, Stash};
 
 /// 第一批取回的提交数（个）。
 ///
@@ -24,10 +24,17 @@ pub const MAX_BATCH: usize = 20_000;
 /// 日志标签的数据。
 #[derive(Debug, Default)]
 pub struct LogView {
-    /// 已经取回来的提交，孩子在前。
+    /// 已经取回来的提交，孩子在前；最前面还有几条储藏（见 [`Self::stash_rows`]）。
     pub commits: Vec<Commit>,
-    /// 每个提交那一行的提交图，和 `commits` 一一对应。
+    /// 每个提交那一行的提交图，和 `commits` 一一对应；储藏行没有线。
     pub graph: Vec<GraphRow>,
+    /// 列表最前面另外列出的储藏，最新的在前（[`crate::git::Git::stashes`]）。
+    ///
+    /// 储藏是提交，但没有分支指着它们，`git log` 不列出；它们占 `commits` 最前面的
+    /// [`Self::stash_rows`] 行，与提交行一样可以选中、查看详情。
+    pub stashes: Vec<Stash>,
+    /// `commits`、`graph` 最前面有几行是储藏，不是取回来的提交。
+    stash_rows: usize,
     /// `HEAD` 所在的提交在 `commits` 里的下标，取回来时记下（见 [`Self::head_row`]）。
     head: Option<usize>,
     /// 提交图的泳道状态，跨批次保留。
@@ -70,6 +77,23 @@ pub struct LogView {
     /// 最近看过或预取过的提交详情，新的在后面，最多 [`DETAILS_CACHE`] 个；来回选择、用键盘
     /// 上下移动时不必再等后台。
     cache: Vec<Details>,
+}
+
+/// 储藏在日志列表里合成的提交：说明取 `git stash list` 里记的那条，作者和时间沿用储藏自己的。
+///
+/// 父提交与储藏提交相同（第一个是储藏时的 `HEAD`），详情里改动的文件因此正好是储藏带回来的改动。
+fn stash_commit(stash: &Stash) -> Commit {
+    Commit {
+        oid: stash.oid.clone(),
+        parents: stash.parents.clone(),
+        // 储藏不记作者：列表里不画头像，作者一列留空。
+        author: String::new(),
+        email: String::new(),
+        time: stash.time,
+        local: stash.local.clone(),
+        refs: Vec::new(),
+        subject: stash.subject().to_owned(),
+    }
 }
 
 /// 详情缓存最多保留的提交数（个）。
@@ -320,7 +344,7 @@ impl LogView {
         }
     }
 
-    /// 丢弃重取之前的提交（新的第一批到了，或者重取失败了）。
+    /// 丢弃重取之前的提交（新的第一批到了，或者重取失败了）；储藏行留着。
     fn drop_stale(&mut self) {
         self.stale = false;
         self.commits.clear();
@@ -328,12 +352,69 @@ impl LogView {
         self.head = None;
         self.lanes = Graph::default();
         self.selected = None;
+        self.stash_rows = 0;
+        self.rebuild_stash_rows();
         self.anchor = None;
     }
 
     /// 下一批从第几个提交继续取；重取时从头。
+    ///
+    /// 列表最前面是储藏行，不算取回来的提交。
     fn next_skip(&self) -> usize {
-        if self.stale { 0 } else { self.commits.len() }
+        match self.stale {
+            true => 0,
+            false => self.commits.len() - self.stash_rows,
+        }
+    }
+
+    /// 换成 `stashes` 这一批储藏（最新的在前），并把列表最前面的储藏行重排。
+    ///
+    /// 与当前的列表相同时什么也不做；列表变了时，选中的提交号不变（行的位置可能移动）。
+    pub fn set_stashes(&mut self, stashes: Vec<Stash>) {
+        if self.stashes == stashes {
+            return;
+        }
+        let selected = self.selected_oid().map(str::to_owned);
+        self.stashes = stashes;
+        self.rebuild_stash_rows();
+        self.selected = selected.and_then(|oid| self.commits.iter().position(|c| c.oid == oid));
+    }
+
+    /// 列表最前面单独列出的储藏行数（`commits` 的前几行，不是取回来的提交）。
+    pub fn stash_rows(&self) -> usize {
+        self.stash_rows
+    }
+
+    /// 第 `row` 行是储藏时返回它。
+    pub fn stash_at(&self, row: usize) -> Option<&Stash> {
+        self.stashes.get(row).filter(|_| row < self.stash_rows)
+    }
+
+    /// 提交号（所有者是储藏提交）为 `oid` 的储藏；`oid` 不是储藏时返回 `None`。
+    pub fn stash(&self, oid: &str) -> Option<&Stash> {
+        self.stashes.iter().find(|s| s.oid == oid)
+    }
+
+    /// 按 `stashes` 重排列表最前面的储藏行：去掉旧的前几行，再把新的放到最前面。
+    fn rebuild_stash_rows(&mut self) {
+        let old = self.stash_rows.min(self.commits.len());
+        if old > 0 {
+            self.commits.drain(..old);
+            self.graph.drain(..old);
+        }
+        self.stash_rows = 0;
+        self.head = self.head.and_then(|head| head.checked_sub(old));
+        let count = self.stashes.len();
+        if count == 0 {
+            return;
+        }
+        let commits = self.stashes.iter().map(stash_commit).collect::<Vec<_>>();
+        // 储藏不在提交图里：没有线，只是行首的一个圆点。
+        let graph = vec![GraphRow::default(); count];
+        self.commits.splice(..0, commits);
+        self.graph.splice(..0, graph);
+        self.stash_rows = count;
+        self.head = self.head.map(|head| head + count);
     }
 
     /// `HEAD` 所在的提交在 `commits` 里的下标；还没取到时返回 `None`。
