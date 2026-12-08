@@ -567,6 +567,8 @@ pub enum MenuCommand {
     LogCopyMessage,
     /// 日志里的提交：复制它的补丁（`git format-patch`）。
     LogCopyPatch,
+    /// 日志里的提交：把这个提交的内容导出为 zip（`git archive`）。
+    LogArchive,
     /// 在浏览器中打开远程仓库里的这个提交。
     LogOpenInBrowser,
     /// 复制远程仓库里这个提交的网页链接。
@@ -905,6 +907,7 @@ impl MenuCommand {
             MenuCommand::LogShowInLog => t!("menu-log-show-in-log"),
             MenuCommand::LogCopyMessage => t!("menu-log-copy-message"),
             MenuCommand::LogCopyPatch => t!("menu-log-copy-patch"),
+            MenuCommand::LogArchive => t!("menu-log-archive"),
             MenuCommand::LogOpenInBrowser => t!("git-open-in-browser"),
             MenuCommand::LogCopyWebLink => t!("git-copy-web-link"),
             MenuCommand::LogCompareWithLocal => t!("menu-log-compare-with-local"),

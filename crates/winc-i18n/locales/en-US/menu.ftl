@@ -209,6 +209,7 @@ menu-log-go-to-parent = Go to Parent Commit
 menu-log-copy-oid = Copy Commit Hash
 menu-log-copy-short-oid = Copy Short Commit Hash
 menu-log-copy-patch = Copy as Patch
+menu-log-archive = Archive Revision as…
 menu-log-compare-with-local = Compare with Local
 menu-log-copy-message = Copy Commit Message
 menu-log-compare-revision = Compare with Revision…

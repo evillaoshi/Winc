@@ -219,6 +219,32 @@ impl Git {
         Ok(String::from_utf8_lossy(&stdout).into_owned())
     }
 
+    /// 把提交 `oid` 的内容导出为 zip 写到 `file`，包内的文件都在 `prefix/` 目录下
+    /// （`git archive --format=zip --prefix=<prefix>/ -o <file> <oid>`）。
+    ///
+    /// `oid` 须为完整的十六进制提交号（不以 `-` 开头，不会被当成选项）。压缩由 `git` 自己完成，
+    /// 不调用系统的 `zip`、`tar`。
+    ///
+    /// # Errors
+    ///
+    /// `oid` 不是提交、`file` 写不进去（目录不存在、没有权限）时返回原因。
+    pub fn archive(
+        &self,
+        root: &Path,
+        oid: &str,
+        file: &Path,
+        prefix: &str,
+    ) -> Result<String, String> {
+        let mut args: Vec<std::ffi::OsString> = vec!["archive".into(), "--format=zip".into()];
+        args.push(format!("--prefix={}/", prefix.trim_matches('/')).into());
+        args.push("-o".into());
+        args.push(file.as_os_str().to_owned());
+        args.push(oid.into());
+        self.operate(root, &args)?;
+        // `git archive` 成功时不输出什么。
+        Ok(String::new())
+    }
+
     /// 返回包含提交 `oid` 的本地分支和远程分支的短名，本地的在前，各自按名字排序；不含远程的
     /// `HEAD`（如 `origin/HEAD`）。
     ///

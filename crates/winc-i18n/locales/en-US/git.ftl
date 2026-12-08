@@ -104,6 +104,7 @@ git-op-push-branch = pushing “{ $name }”
 git-op-sync = syncing
 git-op-stash = stashing changes
 git-op-ignore = adding “{ $pattern }” to .gitignore
+git-op-archive = exporting the commit as “{ $name }”
 git-op-exclude = adding “{ $pattern }” to .git/info/exclude
 git-ignore-tracked-folder = This folder contains tracked files and can’t be ignored as a whole
 git-op-stash-apply = applying stash “{ $name }”

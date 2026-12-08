@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod archive;
 mod menu;
 mod stash;
 

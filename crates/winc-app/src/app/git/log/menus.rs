@@ -86,6 +86,41 @@ impl App {
         }
     }
 
+    /// 「导出为压缩包…」的默认名字和目录：`仓库名-短提交号.zip`，从仓库所在的目录开始。
+    ///
+    /// 没有仓库时只有名字，目录由面板自己定。
+    pub(in crate::app) fn archive_place(&self, oid: &str) -> (String, Option<PathBuf>) {
+        let Some(root) = self.git.root.as_deref() else {
+            return (format!("{}.zip", short(oid)), None);
+        };
+        let repo = root
+            .file_name()
+            .map_or_else(|| "archive".to_owned(), |name| name.to_string_lossy().into_owned());
+        (
+            format!("{repo}-{}.zip", short(oid)),
+            root.parent().map(Path::to_path_buf),
+        )
+    }
+
+    /// 「导出为压缩包…」：把提交 `oid` 的内容写成 zip（`git archive`），位置由用户在面板里选定。
+    ///
+    /// 包内的文件放在以文件名（去掉扩展名）命名的目录下，解压出来是一个独立的目录。
+    pub(in crate::app) fn archive_commit(&mut self, oid: &str, path: PathBuf) {
+        let Some(prefix) = path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .filter(|stem| !stem.is_empty())
+        else {
+            return;
+        };
+        let name = winc_editor::display_name(&path).into_owned();
+        let what = t!("git-op-archive", name = name.as_str());
+        let oid = oid.to_owned();
+        self.git_operate(what, move |git, root| {
+            git.archive(root, &oid, &path, &prefix)
+        });
+    }
+
     /// 日志里「未提交的更改（N）」一行的菜单：对整个工作区生效的暂存、取消暂存和放弃更改。
     ///
     /// 与提交视图「更改」子菜单里的三项相同，用来不切换标签就暂存或放弃全部改动。
@@ -346,6 +381,9 @@ impl App {
                     self.copy_log_patch(root, oid);
                 }
             }
+            // 导出要写进日志所在的仓库（`run_log_commit_command` 已经换过去了），位置选好之后在
+            // 后台运行 `git archive`。
+            MenuCommand::LogArchive => self.pick(crate::app::workspace::files::Pick::Archive(oid)),
             MenuCommand::LogShowInLog => self.git_show_log_at(&oid),
             // 提交历史中没有读取过完整的说明：在后台读取后复制。
             MenuCommand::LogCopyMessage if !in_log => self.copy_history_message(oid),

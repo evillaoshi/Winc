@@ -1102,6 +1102,7 @@ impl App {
             Pick::KeyFile => (String::new(), crate::app::remote::key_dir()),
             Pick::SaveProject => self.project_save_place(),
             Pick::ExportSettings => (EXPORTED_SETTINGS.to_owned(), None),
+            Pick::Archive(oid) => self.archive_place(oid),
             Pick::Open
             | Pick::OpenFolder
             | Pick::WslFolder(_)
@@ -1147,10 +1148,12 @@ impl App {
                     dir: dir.as_deref(),
                     types: &[],
                 },
-                Pick::SaveAs(_) | Pick::SaveProject | Pick::ExportSettings => Panel::Save {
-                    name: &name,
-                    dir: dir.as_deref(),
-                },
+                Pick::SaveAs(_) | Pick::SaveProject | Pick::ExportSettings | Pick::Archive(_) => {
+                    Panel::Save {
+                        name: &name,
+                        dir: dir.as_deref(),
+                    }
+                }
             };
 
             let unshown = kind.clone();
@@ -1249,6 +1252,13 @@ impl App {
                     },
                     t!("cmd-export-settings"),
                 ),
+                Pick::Archive(_) => (
+                    Choose::Save {
+                        name: &name,
+                        dir: dir.as_deref(),
+                    },
+                    t!("menu-log-archive"),
+                ),
             };
             // 面板的标题不带省略号。
             let title = title.trim_end_matches('…');
@@ -1276,6 +1286,7 @@ impl App {
                 Pick::SaveAs(_) => t!("cmd-save-as"),
                 Pick::SaveProject => t!("cmd-save-project-as"),
                 Pick::ExportSettings => t!("cmd-export-settings"),
+                Pick::Archive(_) => t!("menu-log-archive"),
                 Pick::ImportTheme => t!("theme-import-file"),
                 Pick::ImportSettings => t!("cmd-import-settings"),
                 Pick::Download(_) => t!("menu-download"),
@@ -1289,6 +1300,10 @@ impl App {
             if matches!(kind, Pick::OpenProject) {
                 let name = t!("workspace-project-files");
                 dialog = dialog.add_filter(name, winc_config::PROJECT_EXTENSIONS);
+            }
+            // 导出为压缩包：只写 zip，选名字的时候补上扩展名。
+            if matches!(kind, Pick::Archive(_)) {
+                dialog = dialog.add_filter("ZIP", &["zip"]);
             }
             if matches!(kind, Pick::ImportSettings | Pick::ImportTheme) {
                 let filter = if matches!(kind, Pick::ImportTheme) {
@@ -1324,9 +1339,10 @@ impl App {
                     | Pick::WorktreeFolder
                     | Pick::AddFolder
                     | Pick::Download(_) => dialog.pick_folder(),
-                    Pick::SaveAs(_) | Pick::SaveProject | Pick::ExportSettings => {
-                        dialog.set_file_name(&name).save_file()
-                    }
+                    Pick::SaveAs(_)
+                    | Pick::SaveProject
+                    | Pick::ExportSettings
+                    | Pick::Archive(_) => dialog.set_file_name(&name).save_file(),
                 };
                 drop(owner);
                 let _ = proxy.send_event(UserEvent::Picked(kind, path));
@@ -1378,7 +1394,8 @@ impl App {
             | Pick::OpenProject
             | Pick::ExportSettings
             | Pick::ImportTheme
-            | Pick::ImportSettings => None,
+            | Pick::ImportSettings
+            | Pick::Archive(_) => None,
         };
 
         let Some(path) = path else { return };
@@ -1396,6 +1413,7 @@ impl App {
             Pick::ExportSettings => self.export_settings(&path),
             Pick::ImportTheme => self.preview_theme_import(&path, None),
             Pick::ImportSettings => self.import_settings(&path),
+            Pick::Archive(oid) => self.archive_commit(&oid, path),
             Pick::SaveAs(id) => {
                 if self.save_picked(id, path)
                     && let Some(prompt) = continuation

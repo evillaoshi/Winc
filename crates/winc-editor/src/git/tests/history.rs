@@ -49,6 +49,40 @@ fn log_subject_cannot_forge_a_record() {
     assert_eq!(commits[0].oid, a);
 }
 
+/// `git archive --format=zip --prefix=… -o …`：包内路径带前缀目录，提交号不对时把 `git` 的
+/// 说明带回来。
+#[test]
+fn archiving_a_commit_writes_a_zip_with_the_prefix() {
+    let Some(git) = real_git() else {
+        return;
+    };
+    let dir = crate::test_util::scratch("git-archive");
+    init_repo(&dir);
+    std::fs::write(dir.join("a.rs"), "one\n").unwrap();
+    git.stage(&dir, &[dir.join("a.rs")]).unwrap();
+    git.commit(&dir, "first", false, false).unwrap();
+    let head = git.last_commit(&dir).unwrap();
+
+    let file = dir.join("out.zip");
+    let summary = git.archive(&dir, &head.oid, &file, "winc-abc1234").unwrap();
+    assert!(summary.is_empty(), "成功时不另外写提示：{summary}");
+    let bytes = std::fs::read(&file).unwrap();
+    assert!(bytes.starts_with(b"PK\x03\x04"), "不是 zip");
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(
+        text.contains("winc-abc1234/a.rs"),
+        "缺少前缀目录：{}",
+        &text[..200.min(text.len())]
+    );
+
+    // 不是提交时失败。
+    assert!(
+        git.archive(&dir, &"0".repeat(40), &dir.join("bad.zip"), "x")
+            .is_err()
+    );
+    let _ = remove_repo(&dir);
+}
+
 #[test]
 fn blame_maps_every_line_to_its_commit() {
     let a = "a".repeat(40);

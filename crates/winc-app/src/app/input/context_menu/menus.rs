@@ -376,6 +376,7 @@ pub fn log_commit_menu(
         Item(LogCopyShortOid, true),
         Item(LogCopyMessage, true),
         Item(LogCopyPatch, true),
+        Item(LogArchive, true),
     ]);
     if actions.web {
         menu.extend([Item(LogOpenInBrowser, true), Item(LogCopyWebLink, true)]);

@@ -31,6 +31,8 @@ pub enum Pick {
     OpenProject,
     /// 「导出设置…」：选导出文件的保存位置。
     ExportSettings,
+    /// 日志里提交的「导出为压缩包…」：选 zip 的保存位置，参数为提交号。
+    Archive(String),
     /// 「导入设置…」：只能选 JSON 文件。
     ImportSettings,
     /// 导入 VS Code 的 JSON 或 JSONC 主题文件。

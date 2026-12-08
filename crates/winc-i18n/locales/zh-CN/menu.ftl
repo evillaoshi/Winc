@@ -199,6 +199,7 @@ menu-log-go-to-parent = 转到父提交
 menu-log-copy-oid = 复制提交号
 menu-log-copy-short-oid = 复制短提交号
 menu-log-copy-patch = 复制为补丁
+menu-log-archive = 导出为压缩包…
 menu-log-compare-with-local = 与本地版本比较
 menu-log-copy-message = 复制提交说明
 menu-log-compare-revision = 与指定版本比较…
