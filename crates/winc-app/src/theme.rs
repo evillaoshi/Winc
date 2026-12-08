@@ -523,6 +523,16 @@ pub struct ProjectBadge {
     pub text: Color,
 }
 
+/// 测试用的整套配色：按深色或浅色主题的基本颜色算出，不读主题文件、不加载自定义主题。
+#[cfg(test)]
+pub(crate) fn test_palette(dark: bool) -> Palette {
+    Palette::build(if dark {
+        palettes::DARK_TOKENS
+    } else {
+        palettes::LIGHT_TOKENS
+    })
+}
+
 impl Palette {
     /// 返回名为 `name`、颜色序号为 `color`（`State::badge_color`）的项目徽章。
     ///

@@ -11,6 +11,50 @@ fn filter_matches_ignore_case_and_do_not_overlap() {
     assert!(matches("short", "shorter").is_empty());
 }
 
+/// 当前检出的提交始终带一个 `HEAD` 徽章，且排在别的引用前面：列表里的徽章放不下时从末尾
+/// 收起，`HEAD` 因此不会被收掉。
+#[test]
+fn the_checked_out_commit_starts_with_the_head_badge() {
+    let p = crate::theme::test_palette(true);
+    let commit = |refs: Vec<Ref>| Commit {
+        oid: "a".repeat(40),
+        parents: Vec::new(),
+        author: String::new(),
+        email: String::new(),
+        time: 0,
+        local: String::new(),
+        refs,
+        subject: "说明".into(),
+    };
+    let texts = |refs: Vec<Ref>| -> Vec<String> {
+        (badges(&p, &commit(refs)).into_iter())
+            .map(|badge| badge.text)
+            .collect()
+    };
+
+    // 检出的分支：`HEAD` 在前，接着是它指向的分支（与远程分支同步时后面写远程名）。
+    assert_eq!(
+        texts(vec![
+            Ref::Head("main".into()),
+            Ref::Remote("origin/main".into()),
+            Ref::Tag("v1".into()),
+        ]),
+        ["HEAD", "main · origin", "v1"]
+    );
+    // 分离的 `HEAD`、没有分支指向时同样有 `HEAD`。
+    assert_eq!(texts(vec![Ref::Detached]), ["HEAD"]);
+    // 别的分支上没有 `HEAD`。
+    assert_eq!(texts(vec![Ref::Branch("dev".into())]), ["dev"]);
+    // 当前分支同时还有别的分支指着它时，`HEAD` 仍排在最前面（与引用的先后无关）。
+    assert_eq!(
+        texts(vec![
+            Ref::Branch("dev".into()),
+            Ref::Head("main".into()),
+        ]),
+        ["HEAD", "dev", "main"]
+    );
+}
+
 /// 原来逐行往上下查找的算法，作为对照。
 fn long_cuts_by_row(view: &LogView, row: usize, shown: Option<u32>) -> Vec<(usize, Cut)> {
     let Some(graph) = view.graph.get(row) else {

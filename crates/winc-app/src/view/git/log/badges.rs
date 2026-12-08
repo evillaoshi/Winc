@@ -36,10 +36,24 @@ const BADGE_PAD: f32 = 12.0;
 /// 徽章中图标占的宽度（逻辑像素）：图标宽 9，与文字相隔 3。
 const BADGE_MARK: f32 = 12.0;
 
+/// 返回当前检出的提交的 `HEAD` 徽章：铺强调色，与分支、标签区分开。
+///
+/// `HEAD` 总是单独一个徽章，排在别的引用前面（见 [`badges`]）：分支可能有好几个指着同一个
+/// 提交，只看分支名认不出哪一行是当前检出的提交。
+fn head_badge(p: &Palette) -> Badge {
+    Badge {
+        text: "HEAD".to_owned(),
+        fill: p.accent_fill,
+        ink: p.text_on_accent,
+        mark: Some(RefMark::Commit),
+    }
+}
+
 /// 返回一个提交的各个引用徽章。
 ///
-/// 当前分支铺强调色；和远程分支在同一个提交上（已经同步）的本地分支只画一个，后面写
-/// 远程名；远程分支、标签各一种淡色。每个徽章前面有表明种类的图标。
+/// `HEAD`（当前检出的提交）排在第一个、铺强调色，紧接着是它指向的分支；和远程分支在同一个
+/// 提交上（已经同步）的本地分支只画一个，后面写远程名；远程分支、标签各一种淡色。每个徽章
+/// 前面有表明种类的图标。徽章宽度不够时 [`fit_badges`] 从末尾收起，`HEAD` 因此总会显示。
 pub(in crate::view::git) fn badges(p: &Palette, commit: &Commit) -> Vec<Badge> {
     let local: Vec<&str> = commit
         .refs
@@ -60,24 +74,28 @@ pub(in crate::view::git) fn badges(p: &Palette, commit: &Commit) -> Vec<Badge> {
     };
     let soft = |c: Color| c.alpha(c.a * 0.16);
     let mut out = Vec::new();
+    // 当前检出的提交：`HEAD` 排在所有引用前面。徽章放不下时从末尾收起，它因此总显示。
+    let head = commit
+        .refs
+        .iter()
+        .any(|r| matches!(r, Ref::Head(_) | Ref::Detached));
+    if head {
+        out.push(head_badge(p));
+    }
     for r in &commit.refs {
+        // 分离的 `HEAD` 没有分支可写，上面那个徽章就是全部。
+        if matches!(r, Ref::Detached) {
+            continue;
+        }
         let (text, fill, ink, mark) = match r {
-            Ref::Detached => (
-                "HEAD".to_owned(),
-                p.accent_fill,
-                p.text_on_accent,
-                RefMark::Commit,
-            ),
+            Ref::Detached => continue,
             Ref::Head(name) | Ref::Branch(name) => {
                 let text = match synced(name) {
                     Some(origin) => format!("{name} · {origin}"),
                     None => name.clone(),
                 };
-                if matches!(r, Ref::Head(_)) {
-                    (text, p.accent_fill, p.text_on_accent, RefMark::Branch)
-                } else {
-                    (text, soft(p.accent), p.accent, RefMark::Branch)
-                }
+                // 当前分支与其他分支画法一致：是不是检出的那个由上方的 `HEAD` 徽章说明。
+                (text, soft(p.accent), p.accent, RefMark::Branch)
             }
             Ref::Remote(name) => {
                 let branch = name.split_once('/').map_or(name.as_str(), |(_, b)| b);
