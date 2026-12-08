@@ -6,7 +6,7 @@ use winc_i18n::t;
 
 use super::*;
 use crate::app::NoticeKind;
-use crate::app::input::context_menu::{CommitActions, MenuTarget};
+use crate::app::input::context_menu::{CommitActions, MenuCommand, MenuEntry, MenuTarget};
 
 /// 返回引用 `reference` 的标签名；不是标签时返回 `None`。
 pub(in crate::app) fn tag_name(reference: &Ref) -> Option<&str> {
@@ -59,15 +59,19 @@ impl App {
         });
     }
 
-    /// 右键点在日志的提交或储藏上：选中它，返回菜单的目标。
+    /// 右键点在日志的提交、储藏或「未提交的更改」一行上：选中它，返回菜单的目标。
     ///
     /// 点的是储藏时目标是 [`MenuTarget::LogStash`]（记下储藏提交的提交号，编号会随储藏的增删
-    /// 改变）。
+    /// 改变），「未提交的更改」一行则是 [`MenuTarget::LogUncommitted`]。
     pub(in crate::app) fn log_context_target(&mut self, x: f32, y: f32) -> Option<MenuTarget> {
         if !self.log_active() {
             return None;
         }
         match crate::layout::hit(&self.hits.log, x, y)? {
+            LogTarget::Uncommitted => {
+                self.focus = self.log_focus();
+                Some(MenuTarget::LogUncommitted)
+            }
             LogTarget::Row(row) | LogTarget::Avatar(row) => {
                 self.focus = self.log_focus();
                 self.select_log_row(row);
@@ -80,6 +84,24 @@ impl App {
             }
             _ => None,
         }
+    }
+
+    /// 日志里「未提交的更改（N）」一行的菜单：对整个工作区生效的暂存、取消暂存和放弃更改。
+    ///
+    /// 与提交视图「更改」子菜单里的三项相同，用来不切换标签就暂存或放弃全部改动。
+    pub(in crate::app) fn log_uncommitted_menu(&self) -> Vec<MenuEntry> {
+        let status = self.git.status.as_ref();
+        let tracked = status.is_some_and(|s| s.entries.iter().any(|e| !e.untracked()));
+        let busy = self.git.branch.running.is_some();
+        let item = |action: crate::keymap::Action| {
+            MenuEntry::Item(MenuCommand::GitAction(action), true)
+        };
+        vec![
+            item(crate::keymap::Action::GitStageAll),
+            item(crate::keymap::Action::GitUnstageAll),
+            MenuEntry::Separator,
+            MenuEntry::Item(MenuCommand::CommitDiscardAll, tracked && !busy),
+        ]
     }
 
     /// 右键点在日志里选中的一段提交上：返回这一段的提交号，新的在前；点在这一段以外时返回

@@ -627,6 +627,14 @@ impl App {
                     self.run_stash_op(op, stash);
                 }
             }
+            // 「未提交的更改」一行：三项都对整个工作区生效，与提交视图「更改」子菜单相同。
+            MenuTarget::LogUncommitted => match command {
+                MenuCommand::GitAction(action) => {
+                    self.run_action(action);
+                }
+                MenuCommand::CommitDiscardAll => self.run_commit_more_command(command),
+                _ => {}
+            },
             MenuTarget::CommitMore => self.run_commit_more_command(command),
             // 按弹出菜单时记下的那份储藏找：菜单开着的时候储藏的编号可能已经变了。
             MenuTarget::StashRow(_) | MenuTarget::StashList => {

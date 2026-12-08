@@ -236,6 +236,7 @@ impl App {
             MenuTarget::LogCommit(_)
                 | MenuTarget::LogCommits(_)
                 | MenuTarget::LogStash(_)
+                | MenuTarget::LogUncommitted
         ) {
             self.follow_log_root();
         }
@@ -879,6 +880,7 @@ impl App {
                     )
                 })
             }
+            MenuTarget::LogUncommitted => self.log_uncommitted_menu(),
             MenuTarget::StashRow(i) => {
                 crate::app::git::branch::stash_ops(*i, self.git.branch.running.is_some())
             }
@@ -1041,7 +1043,8 @@ impl App {
             | MenuTarget::Markdown(_)
             | MenuTarget::LogCommit(_)
             | MenuTarget::LogCommits(_)
-            | MenuTarget::LogStash(_) => Context::Editor,
+            | MenuTarget::LogStash(_)
+            | MenuTarget::LogUncommitted => Context::Editor,
             MenuTarget::Terminal(..) | MenuTarget::TerminalTab(_) => Context::Terminal,
             MenuTarget::SearchResult(..) => Context::Panel,
             MenuTarget::CommitFile(_) | MenuTarget::Repository(_) => Context::Changes,

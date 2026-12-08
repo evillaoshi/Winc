@@ -1451,6 +1451,8 @@ pub enum MenuTarget {
     LogCommits(Vec<String>),
     /// 日志列表上方的一条储藏：记的是储藏提交的提交号（`stash@{n}` 的编号会随增删改变）。
     LogStash(String),
+    /// 日志列表最上方的「未提交的更改（N）」一行：对整个工作区生效的暂存、放弃命令。
+    LogUncommitted,
     /// 提交视图中提交历史里的一个提交（完整的提交号）。
     HistoryCommit(String),
     /// 日志详情（或比较）里改动的一个文件：文件列表里的下标和文件的路径。

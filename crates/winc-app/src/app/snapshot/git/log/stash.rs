@@ -186,3 +186,54 @@ fn a_stash_row_offers_apply_pop_and_drop() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// 右键「未提交的更改」一行：全部暂存、全部取消暂存、放弃所有更改，都作用于整个工作区。
+#[test]
+fn the_uncommitted_row_offers_the_whole_worktree_commands() {
+    let Some((mut app, root)) = history_app("git-log-uncommitted", 10, false) else {
+        return;
+    };
+    std::fs::write(root.join("src/main.rs"), "fn main() { changed(); }\n").unwrap();
+    app.git_refresh();
+    show_all_log(&mut app);
+    paint(&mut app);
+    assert!(app.log_uncommitted(app.log_view().unwrap()) > 0);
+
+    let (rect, _) = *app
+        .hits
+        .log
+        .iter()
+        .find(|(_, t)| *t == LogTarget::Uncommitted)
+        .expect("「未提交的更改」一行");
+    right_click(&mut app, (rect.x + 200.0, rect.y + rect.h / 2.0));
+    assert_eq!(
+        app.overlays.context_menu.as_ref().map(|m| m.target.clone()),
+        Some(MenuTarget::LogUncommitted)
+    );
+    let commands = menu_commands(&app);
+    assert!(commands.contains(&(MenuCommand::GitAction(Action::GitStageAll), true)));
+    assert!(commands.contains(&(MenuCommand::GitAction(Action::GitUnstageAll), true)));
+    assert!(commands.contains(&(MenuCommand::CommitDiscardAll, true)));
+
+    // 全部暂存，再全部取消暂存：暂存区随之增减。
+    app.run_menu_command(MenuCommand::GitAction(Action::GitStageAll));
+    git_wait(&mut app, |app| {
+        app.git
+            .status
+            .as_ref()
+            .is_some_and(|s| s.entries.iter().all(|e| e.staged.is_some()))
+    });
+    paint(&mut app);
+    right_click(&mut app, (rect.x + 200.0, rect.y + rect.h / 2.0));
+    assert_eq!(
+        app.overlays.context_menu.as_ref().map(|m| m.target.clone()),
+        Some(MenuTarget::LogUncommitted)
+    );
+    app.run_menu_command(MenuCommand::GitAction(Action::GitUnstageAll));
+    git_wait(&mut app, |app| {
+        app.git
+            .status
+            .as_ref()
+            .is_some_and(|s| s.entries.iter().all(|e| e.staged.is_none()))
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
