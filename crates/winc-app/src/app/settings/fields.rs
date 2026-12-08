@@ -23,6 +23,7 @@ impl App {
             None if setting == Setting::TerminalShell => self.config.terminal_shell.clone(),
             None if setting == Setting::Proxy => self.config.network_proxy.clone(),
             None if setting == Setting::GitPath => self.config.git_path.clone(),
+            None if setting == Setting::RemoteSsh => self.config.remote_ssh.clone(),
             None if setting == Setting::LatexPath => self.config.latex_path.clone(),
             None if setting == Setting::EditorRulers => rulers_text(&self.config.editor_rulers),
             None if setting == Setting::FilesExclude => exclude_text(&self.config.files_exclude),
@@ -142,6 +143,13 @@ impl App {
                 self.settings.error = None;
                 self.focus = Focus::Settings;
                 self.set_git_path(value);
+            }
+            None if setting == Setting::RemoteSsh => {
+                self.settings.editing = None;
+                self.settings.editing_original = None;
+                self.settings.error = None;
+                self.focus = Focus::Settings;
+                self.set_remote_ssh(value);
             }
             None if setting == Setting::LatexPath => {
                 self.settings.editing = None;

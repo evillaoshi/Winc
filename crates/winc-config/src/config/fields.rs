@@ -837,6 +837,7 @@ pub(super) fn is_moved(name: &str, key: &str) -> bool {
 const REMOTE: &[Field] = &[
     bool_field!("enabled", remote_enabled),
     bool_field!("rememberPasswords", remote_remember_passwords),
+    string_field!("ssh", remote_ssh),
     Field {
         key: "localFolders",
         read: |config, value, name, problems| {

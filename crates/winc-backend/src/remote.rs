@@ -1198,8 +1198,9 @@ impl Ssh {
     ///
     /// 运行 `ssh -G` 读取对该主机生效的配置，不建立连接。无法运行时什么都不补：不能确定用户
     /// 没有设置时，不替用户添加。
-    pub fn filling(target: &Target) -> Self {
-        let mut command = Command::new("ssh");
+    /// `program` 为要运行的 `ssh` 程序，`None` 时用 `PATH` 里的 `ssh`。
+    pub fn filling(target: &Target, program: Option<&str>) -> Self {
+        let mut command = Command::new(program.unwrap_or("ssh"));
         hide_console(&mut command);
         if let Some(port) = target.port() {
             command.arg("-p").arg(port.to_string());
@@ -1258,23 +1259,28 @@ fn hide_console(command: &mut Command) {
 /// 目标和 `ssh` 的其余设置取自用户的 `~/.ssh/config`。`-T` 不分配终端，`RemoteCommand=none`
 /// 使配置中为该主机设置的登录命令不替换这里的程序；`server` 作为一个整体交给远端的 shell，
 /// 其中的字符不被解释。
-pub fn ssh_command(target: &Target, server: &str, options: Ssh) -> Command {
-    let mut command = ssh(target, options);
+pub fn ssh_command(
+    target: &Target,
+    server: &str,
+    options: Ssh,
+    program: Option<&str>,
+) -> Command {
+    let mut command = ssh(target, options, program);
     command.arg(quote(server));
     command
 }
 
 /// 返回连接 `target` 的 `ssh` 命令，其后追加的参数是在远端运行的命令；参数的含义见
 /// [`ssh_command`]。选项都写在主机之前：主机之后的参数属于远端的命令。
-fn ssh(target: &Target, options: Ssh) -> Command {
-    let mut command = ssh_options(target, options);
+fn ssh(target: &Target, options: Ssh, program: Option<&str>) -> Command {
+    let mut command = ssh_options(target, options, program);
     command.arg(&*target.host()).arg("--");
     command
 }
 
 /// 返回连接 `target` 的 `ssh` 命令中主机之前的部分，见 [`ssh`]。
-fn ssh_options(target: &Target, options: Ssh) -> Command {
-    let mut command = Command::new("ssh");
+fn ssh_options(target: &Target, options: Ssh, program: Option<&str>) -> Command {
+    let mut command = Command::new(program.unwrap_or("ssh"));
     hide_console(&mut command);
     command.args(["-T", "-o", "RemoteCommand=none"]);
     if options.batch {

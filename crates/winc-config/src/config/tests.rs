@@ -663,6 +663,7 @@ fn round_trips_through_json() {
         git_pull: Some(PullMode::Rebase),
         git_log_placement: Some(LogPlacement::Editor),
         git_path: Some("C:\\Tools\\wslgit.exe".to_string()),
+        remote_ssh: Some("C:\\Windows\\System32\\OpenSSH\\ssh.exe".to_string()),
         remote_enabled: Some(true),
         remote_remember_passwords: Some(false),
         remote_local_folders: BTreeMap::from([

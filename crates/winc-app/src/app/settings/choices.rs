@@ -113,6 +113,16 @@ impl App {
         self.request_redraw();
     }
 
+    /// 设置 `ssh` 程序的路径；`None` 表示在 `PATH` 里查找。下一次连接远端主机时使用它。
+    pub(in crate::app) fn set_remote_ssh(&mut self, path: Option<String>) {
+        if self.config.remote_ssh == path {
+            return;
+        }
+        self.config.remote_ssh = path;
+        self.save_config();
+        self.request_redraw();
+    }
+
     /// 设置编译 LaTeX 的程序，`None` 表示自动查找。
     pub(in crate::app) fn set_latex_path(&mut self, path: Option<String>) {
         if self.config.latex_path == path {

@@ -7,6 +7,7 @@ mod editor;
 #[cfg(unix)]
 mod format;
 mod network;
+mod remote;
 mod search;
 mod shortcuts;
 mod terminal;
@@ -44,12 +45,27 @@ fn settings_is_a_modal_over_the_whole_window() {
     app.edit_field(|f| f.insert("x"));
     assert_eq!(app.editor.active().unwrap().revision, before);
 
-    // 点击遮罩关闭设置，焦点回到编辑区；该次点击不传递到下层。
+    // 点击遮罩不关闭设置：遮罩只挡住下方的界面，那一下点击也不传递到下层。
     click(&mut app, (window.x + 4.0, window.bottom() - 4.0));
-    assert!(!app.settings.open);
-    assert_eq!(app.focus, Focus::Editor);
+    assert!(app.settings.open);
+    assert_eq!(app.editor.active().unwrap().revision, before);
 
-    // 关闭按钮同样可以关闭设置。
+    // 点遮罩时正在编辑的输入框照常提交，浮层仍然打开。
+    app.settings_show_page(SettingsPage::Ai);
+    app.settings_start_editing(Setting::AiBaseUrl);
+    app.edit_field(|field| {
+        field.set_text("https://example.test/v1");
+        true
+    });
+    click(&mut app, (window.x + 4.0, window.bottom() - 4.0));
+    assert!(app.settings.open);
+    assert_eq!(
+        app.config.ai_base_url.as_deref(),
+        Some("https://example.test/v1")
+    );
+    assert!(app.settings.editing.is_none());
+
+    // 只有关闭按钮（以及快捷键）能关闭设置。
     app.open_settings();
     let close = settings_point(&app, SettingsPart::Close);
     click(&mut app, close);

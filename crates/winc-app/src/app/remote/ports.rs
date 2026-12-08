@@ -88,6 +88,7 @@ impl App {
             return false;
         };
         let allowed = self.config.remote_remember_passwords == Some(true);
+        let ssh_program = self.config.remote_ssh.clone();
         let job = move || {
             // 不复用连接时另起的 `ssh` 只用保存的密码登录，不再弹出对话框。
             let passwords = Passwords::new(target.as_str(), allowed);
@@ -99,7 +100,7 @@ impl App {
             let askpass = listener.as_ref().and_then(Listener::askpass);
             let options = remote::Ssh {
                 batch: askpass.is_none(),
-                ..remote::Ssh::filling(&target)
+                ..remote::Ssh::filling(&target, ssh_program.as_deref())
             };
             let prepare = |command: &mut std::process::Command| {
                 if let Some(askpass) = &askpass {
@@ -109,7 +110,8 @@ impl App {
                         .env(winc_editor::git::ASKPASS_ENDPOINT, &askpass.endpoint);
                 }
             };
-            let local = remote::forward_port(&target, &url.host, url.port, options, &prepare);
+            let local =
+                remote::forward_port(&target, &url.host, url.port, options, ssh_program.as_deref(), &prepare);
             Forwarded { target, url, local }
         };
         match self.link.proxy.clone() {

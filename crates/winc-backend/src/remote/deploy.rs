@@ -240,9 +240,14 @@ impl Deploy {
     /// # Errors
     ///
     /// 同 [`Deploy::command`]。
-    pub fn ssh_command(&self, target: &Target, options: Ssh) -> io::Result<Command> {
+    pub fn ssh_command(
+        &self,
+        target: &Target,
+        options: Ssh,
+        ssh_program: Option<&str>,
+    ) -> io::Result<Command> {
         let words = self.command()?;
-        let mut command = ssh(target, options);
+        let mut command = ssh(target, options, ssh_program);
         command.args(PROBE).args(words);
         Ok(command)
     }
@@ -260,12 +265,17 @@ impl Deploy {
     /// # Errors
     ///
     /// 同 [`Deploy::command`]。
-    pub fn windows_ssh_command(&self, target: &Target, options: Ssh) -> io::Result<Command> {
+    pub fn windows_ssh_command(
+        &self,
+        target: &Target,
+        options: Ssh,
+        ssh_program: Option<&str>,
+    ) -> io::Result<Command> {
         // 与引导脚本相同的检查。
         self.command()?;
         let script = self.windows_script();
         let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        let mut command = ssh(target, options);
+        let mut command = ssh(target, options, ssh_program);
         command
             .args(["powershell", "-NoLogo", "-NoProfile", "-NonInteractive"])
             .args([
@@ -946,7 +956,7 @@ mod tests {
         assert!(empty.starts_with("dir=''; sys="), "{empty}");
 
         let target = Target::new("alice@devbox").unwrap();
-        let command = deploy("~/it's here", "0af3").ssh_command(&target, Ssh::default());
+        let command = deploy("~/it's here", "0af3").ssh_command(&target, Ssh::default(), None);
         let command = command.unwrap();
         let args: Vec<_> = command.get_args().map(|a| a.to_str().unwrap()).collect();
         assert_eq!(
@@ -1006,7 +1016,7 @@ mod tests {
 
         let target = Target::new("alice@winbox").unwrap();
         let command = deploy
-            .windows_ssh_command(&target, Ssh::default())
+            .windows_ssh_command(&target, Ssh::default(), None)
             .unwrap();
         let args: Vec<_> = command.get_args().map(|a| a.to_str().unwrap()).collect();
         let encoded = args.last().unwrap();

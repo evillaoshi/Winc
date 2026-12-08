@@ -10,6 +10,7 @@ impl Setting {
             self,
             Setting::GitPath
                 | Setting::LatexPath
+                | Setting::RemoteSsh
                 | Setting::EditorRulers
                 | Setting::FilesExclude
                 | Setting::AiHeader(_)
@@ -154,6 +155,7 @@ impl Setting {
             | Setting::Proxy
             | Setting::GitPath
             | Setting::LatexPath
+            | Setting::RemoteSsh
             | Setting::MarkdownImageFolder
             | Setting::MarkdownImageName
             | Setting::EditorRulers

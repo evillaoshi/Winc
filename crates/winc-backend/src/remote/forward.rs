@@ -73,6 +73,7 @@ pub fn forward_port(
     host: &str,
     port: u16,
     options: Ssh,
+    program: Option<&str>,
     prepare: &dyn Fn(&mut Command),
 ) -> io::Result<u16> {
     if !is_connected(target) {
@@ -90,7 +91,8 @@ pub fn forward_port(
         }
     }
     let address = listening(target, host, port)?;
-    let (local, child) = establish(target, &address, port, options, prepare)?;
+    let (local, child) =
+        establish(target, &address, port, options, program, prepare)?;
     lock().push(Forward {
         target: target.clone(),
         remote,
@@ -109,6 +111,7 @@ fn establish(
     address: &str,
     port: u16,
     options: Ssh,
+    program: Option<&str>,
     prepare: &dyn Fn(&mut Command),
 ) -> io::Result<(u16, Option<Child>)> {
     // 远端的 IPv6 地址写在方括号中；本机监听 `localhost` 的 IPv4 和 IPv6 回环地址。
@@ -121,13 +124,13 @@ fn establish(
         let local = free_port(port)?;
         let spec = format!("localhost:{local}:{address}:{port}");
         let established = match shared(target) {
-            Some(shared) => control(target, &shared, &spec).map(|()| None),
+            Some(shared) => control(target, &shared, &spec, program).map(|()| None),
             None => {
                 let options = Ssh {
                     share: false,
                     ..options
                 };
-                let mut command = ssh_options(target, options);
+                let mut command = ssh_options(target, options, program);
                 command.args(["-N", "-o", "ExitOnForwardFailure=yes", "-L", &spec]);
                 command.arg(&*target.host());
                 prepare(&mut command);
@@ -230,8 +233,8 @@ fn free_port(preferred: u16) -> io::Result<u16> {
 /// # Errors
 ///
 /// 无法运行、超过等待时间，或以失败结束时返回错误，后者带着 `ssh` 报告的原因。
-fn control(target: &Target, shared: &[String], spec: &str) -> io::Result<()> {
-    let mut command = ssh_options(target, Ssh::default());
+fn control(target: &Target, shared: &[String], spec: &str, program: Option<&str>) -> io::Result<()> {
+    let mut command = ssh_options(target, Ssh::default(), program);
     command.args(shared).args(["-O", "forward", "-L", spec]);
     command.arg(&*target.host());
     let mut child = (command.stdin(Stdio::null()).stdout(Stdio::null()))

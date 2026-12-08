@@ -483,6 +483,7 @@ fn connect(
     notify: Option<&Notify>,
     abort: &remote::Abort,
     report: &dyn Fn(Stage),
+    ssh_program: Option<&str>,
 ) -> Result<(), String> {
     let deploy = Deploy {
         dir: String::new(),
@@ -495,7 +496,7 @@ fn connect(
     // 探测间隔和连接时限只在用户没有为该主机设置时添加，不覆盖用户的设置。
     let options = remote::Ssh {
         batch: askpass.is_none(),
-        ..remote::Ssh::filling(target)
+        ..remote::Ssh::filling(target, ssh_program)
     };
     let prepare = |mut command: Command| {
         if let Some(askpass) = &askpass {
@@ -526,7 +527,7 @@ fn connect(
         Some(shell) => Err(ConnectError::Windows(shell)),
         None => {
             let command = deploy
-                .ssh_command(target, options)
+                .ssh_command(target, options, ssh_program)
                 .map_err(|e| e.to_string())?;
             Connection::deploy_reporting(prepare(command), &deploy, abort, report)
         }
@@ -534,7 +535,7 @@ fn connect(
     let connection = match deployed {
         Err(ConnectError::Windows(shell)) => {
             let command = deploy
-                .windows_ssh_command(target, options)
+                .windows_ssh_command(target, options, ssh_program)
                 .map_err(|e| e.to_string())?;
             let connection =
                 Connection::deploy_windows(prepare(command), &deploy, shell, abort, report);
@@ -651,6 +652,7 @@ fn open(
     notify: Option<&Notify>,
     abort: &remote::Abort,
     report: &dyn Fn(Stage),
+    ssh_program: Option<&str>,
 ) -> Outcome {
     let turn = turn(target);
     let _held = loop {
@@ -665,13 +667,13 @@ fn open(
     };
     let existing = remote::is_connected(target);
     if !existing {
-        connect(target, listener, notify, abort, report)?;
+        connect(target, listener, notify, abort, report, ssh_program)?;
     }
     match resolve(target, folder, abort) {
         Ok(outcome) => outcome,
         // 沿用的连接已经中断：重新连接一次。用户取消之后不再连接。
         Err(_) if existing && !abort.is_aborted() => {
-            connect(target, listener, notify, abort, report)?;
+            connect(target, listener, notify, abort, report, ssh_program)?;
             resolve(target, folder, abort).map_err(|e| e.to_string())?
         }
         Err(error) => Err(error.to_string()),
@@ -947,6 +949,7 @@ impl App {
         self.remote.declined = false;
         self.remote.password = None;
         let allowed = self.config.remote_remember_passwords == Some(true);
+        let ssh_program = self.config.remote_ssh.clone();
         let slot = Arc::clone(&self.remote.outcome);
         let wake = self.link.proxy.clone();
         let staged = wake.clone();
@@ -985,7 +988,15 @@ impl App {
                 }
             };
             let (listener, notify) = (listener.as_ref(), notify.as_ref());
-            let outcome = open(&target, &folder, listener, notify, &abort, &report);
+            let outcome = open(
+                &target,
+                &folder,
+                listener,
+                notify,
+                &abort,
+                &report,
+                ssh_program.as_deref(),
+            );
             *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
         });
     }
@@ -1392,7 +1403,7 @@ Host -oProxyCommand=x a;b
     #[ignore = "需要一台可以免输入登录的主机"]
     fn over_ssh() {
         let target = Target::new(&std::env::var("WINC_TEST_SSH_TARGET").unwrap()).unwrap();
-        let home = open(&target, "~", None, None, &remote::Abort::default(), &|_| {})
+        let home = open(&target, "~", None, None, &remote::Abort::default(), &|_| {}, None)
             .unwrap()
             .into_folder();
         assert!(winc_backend::fs::is_dir(&home), "{}", home.display());
@@ -1403,6 +1414,7 @@ Host -oProxyCommand=x a;b
             None,
             &remote::Abort::default(),
             &|_| {},
+            None,
         )
         .unwrap()
         .into_folder();
@@ -1415,6 +1427,7 @@ Host -oProxyCommand=x a;b
             None,
             &remote::Abort::default(),
             &|_| {},
+            None,
         );
         let Ok(Reached::Missing {
             wanted,
@@ -1440,6 +1453,7 @@ Host -oProxyCommand=x a;b
             None,
             &remote::Abort::default(),
             &|_| {},
+            None,
         );
         assert!(
             matches!(&missing, Ok(Reached::Missing { nearest, .. }) if *nearest == sub),

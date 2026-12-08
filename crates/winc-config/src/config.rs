@@ -343,6 +343,9 @@ pub struct Config {
     pub remote_enabled: Option<bool>,
     /// 是否允许把远程连接的 SSH 登录密码保存在系统的凭据存储中，默认为否；关闭时清除已保存的。
     pub remote_remember_passwords: Option<bool>,
+    /// `ssh` 程序：完整路径，或在 `PATH` 里查找的程序名；未设置时在 `PATH` 里找 `ssh`。用于
+    /// 连接远端主机时启动的程序，不影响终端里自己运行的 `ssh`。
+    pub remote_ssh: Option<String>,
     /// 远端目录挂载在本机的位置（SSHFS、Samba 映射的盘符等）：键是远端目录的显示写法
     /// `目标:/路径`（如 `devbox:/home/me`），值是本机上对应的目录（如 `Z:\`）。
     ///

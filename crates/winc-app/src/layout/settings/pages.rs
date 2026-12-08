@@ -420,10 +420,13 @@ impl SettingsPage {
                     ),
                 ]
             }
-            SettingsPage::Remote => vec![group(
-                t!("settings-group-sign-in"),
-                vec![S::RemoteRememberPasswords],
-            )],
+            SettingsPage::Remote => vec![
+                group(t!("settings-group-remote"), vec![S::RemoteSsh]),
+                group(
+                    t!("settings-group-sign-in"),
+                    vec![S::RemoteRememberPasswords],
+                ),
+            ],
             SettingsPage::Modules => vec![group(
                 t!("settings-page-modules"),
                 vec![
@@ -631,7 +634,7 @@ impl Setting {
             S::GitModule | S::TerminalModule | S::RemoteModule | S::LspModule => {
                 SettingsPage::Modules
             }
-            S::RemoteRememberPasswords => SettingsPage::Remote,
+            S::RemoteRememberPasswords | S::RemoteSsh => SettingsPage::Remote,
             S::Version | S::Updates | S::ReleaseNotes | S::Website | S::Repository => {
                 SettingsPage::About
             }

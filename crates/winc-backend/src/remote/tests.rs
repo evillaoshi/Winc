@@ -27,6 +27,7 @@ fn the_ssh_command_passes_the_program_as_one_quoted_word() {
         &target,
         "/home/alice/.winc-server/it's here/winc-server",
         Ssh::default(),
+        None,
     );
     let args: Vec<_> = command.get_args().map(|a| a.to_str().unwrap()).collect();
     assert_eq!(command.get_program(), "ssh");
@@ -43,12 +44,12 @@ fn the_ssh_command_passes_the_program_as_one_quoted_word() {
     );
     // 端口由 `-p` 给出，主机参数中不含端口。
     let with_port = Target::new("alice@devbox:22022").unwrap();
-    let command = ssh_command(&with_port, "server", Ssh::default());
+    let command = ssh_command(&with_port, "server", Ssh::default(), None);
     let args: Vec<_> = command.get_args().map(|a| a.to_str().unwrap()).collect();
     assert_eq!(args[3..], ["-p", "22022", "alice@devbox", "--", "'server'"]);
     // IPv6 地址作为主机参数时不带方括号。
     let ipv6 = Target::new("root@[2001:db8::1]:22022").unwrap();
-    let command = ssh_command(&ipv6, "server", Ssh::default());
+    let command = ssh_command(&ipv6, "server", Ssh::default(), None);
     let args: Vec<_> = command.get_args().map(|a| a.to_str().unwrap()).collect();
     assert_eq!(
         args[3..],
@@ -61,7 +62,7 @@ fn the_ssh_command_passes_the_program_as_one_quoted_word() {
         connect_timeout: true,
         share: false,
     };
-    let command = ssh_command(&target, "server", options);
+    let command = ssh_command(&target, "server", options, None);
     let args: Vec<_> = command.get_args().map(|a| a.to_str().unwrap()).collect();
     assert_eq!(
         args,
@@ -86,7 +87,7 @@ fn the_ssh_command_passes_the_program_as_one_quoted_word() {
 fn a_registered_key_file_is_passed_to_ssh_as_one_argument() {
     let target = Target::new("alice@keyed-host:2200").unwrap();
     let args = || -> Vec<String> {
-        let command = ssh_command(&target, "server", Ssh::default());
+        let command = ssh_command(&target, "server", Ssh::default(), None);
         (command.get_args())
             .map(|arg| arg.to_str().unwrap().to_owned())
             .collect()
@@ -249,4 +250,43 @@ fn a_command_that_outlives_its_limit_is_stopped() {
     let brief = Duration::from_millis(100);
     assert_eq!(output_within(&mut sh("exec sleep 30"), brief), None);
     assert!(started.elapsed() < limit);
+}
+
+#[test]
+fn a_configured_ssh_program_replaces_the_default_one() {
+    let target = Target::new("alice@devbox").unwrap();
+    let configured = r"C:\Windows\System32\OpenSSH\ssh.exe";
+    let command = ssh_command(&target, "server", Ssh::default(), Some(configured));
+    assert_eq!(command.get_program(), configured);
+    // 没有配置时仍然用 `PATH` 里的 `ssh`。
+    let command = ssh_command(&target, "server", Ssh::default(), None);
+    assert_eq!(command.get_program(), "ssh");
+}
+
+#[test]
+fn filling_runs_the_configured_program() {
+    // 假 `ssh`：把 `-G` 的输出写成「用户没有设置探测间隔和连接时限」的样子。只有真的运行了配置
+    // 里的程序，才读得到这一份。
+    let dir = std::env::temp_dir().join(format!("winc-filling-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let fake = dir.join("ssh");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\necho 'serveraliveinterval 0'\necho 'connecttimeout none'\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let target = Target::new("alice@devbox").unwrap();
+    let options = Ssh::filling(&target, Some(fake.to_str().unwrap()));
+    assert!(options.keep_alive && options.connect_timeout, "配置的程序没有被运行");
+    // 程序不存在时读不到配置，什么都不补。
+    assert_eq!(
+        Ssh::filling(&target, Some("/winc-no-such-program/ssh")),
+        Ssh::default()
+    );
+    std::fs::remove_dir_all(&dir).ok();
 }

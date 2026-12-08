@@ -1263,7 +1263,7 @@ fn over_ssh() {
     let host = std::env::var("WINC_TEST_SSH_TARGET").unwrap();
     let server = std::env::var("WINC_TEST_SSH_SERVER").unwrap();
     let target = Target::new(&host).unwrap();
-    let command = remote::ssh_command(&target, &server, BATCH);
+    let command = remote::ssh_command(&target, &server, BATCH, None);
     remote::register(target.clone(), Connection::spawn(command).unwrap());
 
     let root = virtual_path(&target, b"/");
@@ -1301,7 +1301,7 @@ fn over_ssh() {
     // 部署：经登录 shell 运行引导命令，上传并启动服务进程；再次连接时直接启动。
     let deploy = deployment("~/.winc-server/it's deployed", "0af3");
     for _ in 0..2 {
-        let command = deploy.ssh_command(&target, BATCH).unwrap();
+        let command = deploy.ssh_command(&target, BATCH, None).unwrap();
         remote::register(
             target.clone(),
             Connection::deploy(command, &deploy, &remote::Abort::default()).unwrap(),
@@ -1316,7 +1316,7 @@ fn over_ssh() {
         share: true,
         ..BATCH
     };
-    let command = deploy.ssh_command(&target, sharing).unwrap();
+    let command = deploy.ssh_command(&target, sharing, None).unwrap();
     remote::register(
         target.clone(),
         Connection::deploy(command, &deploy, &remote::Abort::default()).unwrap(),
@@ -1359,7 +1359,7 @@ fn over_ssh() {
 
     // 无法登录的主机：原因是 `ssh` 的错误输出。
     let nowhere = Target::new("winc-no-such-host.invalid").unwrap();
-    let command = deploy.ssh_command(&nowhere, BATCH).unwrap();
+    let command = deploy.ssh_command(&nowhere, BATCH, None).unwrap();
     let error = Connection::deploy(command, &deploy, &remote::Abort::default()).unwrap_err();
     assert!(
         matches!(&error, remote::ConnectError::Failed(why) if !why.is_empty()),
