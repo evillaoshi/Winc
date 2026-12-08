@@ -26,11 +26,15 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{Connection, Host, Shell, Ssh, quote, ssh};
+use super::{Connection, Host, Shell, Ssh, ssh};
 use crate::Target;
 
-/// 引导脚本，经标准输入交给远端的 `sh -s` 运行。参数依次是上传目录，以及每个服务进程的系统、
-/// 摘要和字节数。
+/// 引导脚本，经标准输入交给远端的 `sh -s` 运行。上传目录（`@DIR@`）和各服务进程的系统、摘要、
+/// 字节数（`@PROGRAMS@`）由 [`Deploy::posix_script`] 填进脚本本身。
+///
+/// 清单不放在 `ssh` 的命令行上：Windows 上的部分 `ssh`（例如 `PortableGit` 里的 `MSYS2` 版）会去掉
+/// 参数里的引号，上传目录为空时的 `''` 因此变成空串、拼接后整个消失，后面的系统、摘要全部错位
+/// 一位，远端于是报告「不支持该系统」。脚本经标准输入原样送达，不受 `ssh` 的参数处理影响。
 ///
 /// 脚本写成一行：`sh` 读完一整行才开始执行，此后才上传程序，上传的内容不会被 `sh` 当作脚本
 /// 读走。输出的每一行以 `winc:` 开头，与登录脚本的输出区分；先报告主机的系统。上传的内容先写入
@@ -39,10 +43,10 @@ use crate::Target;
 /// 存在的临时文件（正在进行的上传不受影响）；其他版本的子目录中只有服务进程时删除它，再删除变空
 /// 的子目录。只删文件和空目录，不递归。
 const SCRIPT: &str = concat!(
-    "dir=$1; shift; sys=$(uname -s)-$(uname -m); digest=; x=; ",
+    "dir=@DIR@; sys=$(uname -s)-$(uname -m); digest=; x=; ",
     "case $sys in MINGW*|MSYS*|CYGWIN*) sys=Windows-$(uname -m); x=.exe ;; esac; ",
     "echo \"winc:host $sys\"; ",
-    "while [ $# -ge 3 ]; do ",
+    "set -- @PROGRAMS@; while [ $# -ge 3 ]; do ",
     "if [ \"$1\" = \"$sys\" ]; then digest=$2; size=$3; fi; shift 3; ",
     "done; ",
     "if [ -z \"$digest\" ]; then echo \"winc:unsupported $sys\"; exit 0; fi; ",
@@ -159,20 +163,57 @@ pub struct Deploy {
 }
 
 impl Deploy {
-    /// 返回运行引导脚本的命令（`sh -s -- …`），每个元素是一个参数；脚本经标准输入送达（见
-    /// [`Connection::deploy`]）。
+    /// 返回运行引导脚本的命令（`sh -s`）；脚本连同上传目录和服务进程的清单经标准输入送达
+    /// （见 [`Connection::deploy`]）。
+    ///
+    /// 清单写在脚本里而不放在命令行上，原因见 [`SCRIPT`]。
+    ///
+    /// # Errors
+    ///
+    /// 同 [`Deploy::posix_script`]。
+    pub fn command(&self) -> io::Result<Vec<String>> {
+        self.validate()?;
+        Ok(vec!["sh".to_owned(), "-s".to_owned()])
+    }
+
+    /// 返回填好上传目录和各个系统的服务进程的 [`SCRIPT`]。
+    ///
+    /// 每一项都写成 shell 里的一个词（单引号），由远端的 `sh` 解析；`ssh` 只转发这一整行文本，
+    /// 不参与引号的处理。
     ///
     /// # Errors
     ///
     /// 上传目录含反斜杠或控制字符、系统名含空白，或摘要不是小写十六进制时返回
-    /// [`io::ErrorKind::InvalidInput`]：这些内容会成为远端命令的参数和目录名。
-    pub fn command(&self) -> io::Result<Vec<String>> {
+    /// [`io::ErrorKind::InvalidInput`]：这些内容会成为脚本的一部分和远端的目录名。
+    fn posix_script(&self) -> io::Result<String> {
+        self.validate()?;
+        // 与 [`quote`](super::quote) 相同（远端 shell 的一个词），直接得到字符串。
+        let quoted = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
+        let dir = match self.dir.as_str() {
+            "" => "''".to_owned(),
+            dir => quoted(dir),
+        };
+        let programs: Vec<String> = (self.programs.iter())
+            .map(|program| {
+                format!(
+                    "{} {} {}",
+                    quoted(&program.system),
+                    quoted(&program.digest),
+                    program.size
+                )
+            })
+            .collect();
+        Ok(SCRIPT
+            .replace("@DIR@", &dir)
+            .replace("@PROGRAMS@", &programs.join(" ")))
+    }
+
+    /// 检查上传目录、系统名和摘要能否写进脚本；不能时说明是哪一项。
+    fn validate(&self) -> io::Result<()> {
         let invalid = |what: &str| io::Error::new(io::ErrorKind::InvalidInput, what.to_owned());
         if self.dir.chars().any(|c| c == '\\' || c.is_control()) {
             return Err(invalid("server directory has unsupported characters"));
         }
-        let mut words = vec!["sh".to_owned(), "-s".to_owned(), "--".to_owned()];
-        words.push(self.dir.clone());
         for program in &self.programs {
             let system = &program.system;
             if system.is_empty() || !system.chars().all(|c| c.is_ascii_graphic() && c != '\\') {
@@ -186,26 +227,23 @@ impl Deploy {
             {
                 return Err(invalid("digest is not lowercase hexadecimal"));
             }
-            words.extend([system.clone(), digest.clone(), program.size.to_string()]);
         }
-        Ok(words)
+        Ok(())
     }
 
     /// 返回经 `ssh` 连接 `target` 并运行引导命令的命令。
     ///
     /// `ssh` 的参数与 [`ssh_command`](super::ssh_command) 相同。远端登录 shell 收到的命令行
-    /// 先报告远端的系统（Windows 主机在此就能认出），接着是引导命令：命令名和选项都是普通的词，
-    /// 不加引号（PowerShell 不把带引号的词当作命令运行）；其余参数各自加上单引号。
+    /// 先报告远端的系统（Windows 主机在此就能认出），接着只是引导命令本身（`sh -s`，都是普通的
+    /// 词）：上传目录和服务进程的清单写在脚本里（见 [`Deploy::posix_script`]）。
     ///
     /// # Errors
     ///
     /// 同 [`Deploy::command`]。
     pub fn ssh_command(&self, target: &Target, options: Ssh) -> io::Result<Command> {
         let words = self.command()?;
-        let (program, values) = words.split_at(3);
         let mut command = ssh(target, options);
-        command.args(PROBE).args(program);
-        command.args(values.iter().map(|word| quote(word)));
+        command.args(PROBE).args(words);
         Ok(command)
     }
 }
@@ -646,8 +684,9 @@ fn bootstrap(
     report: &dyn Fn(Stage),
 ) -> io::Result<Step> {
     // 远端没有读取（例如登录失败）时写入失败，原因由错误输出说明。
+    let script = deploy.posix_script()?;
     let _ = output
-        .write_all(SCRIPT.as_bytes())
+        .write_all(script.as_bytes())
         .and_then(|()| output.write_all(b"\n"))
         .and_then(|()| output.flush());
     let mut line = read_line(input)?;
@@ -888,11 +927,23 @@ mod tests {
         // 脚本写成一行：`sh` 读完整行才执行，之后上传的程序不会被当作脚本读走。
         assert!(!SCRIPT.contains('\n'));
 
+        // 命令行上只有命令名和选项；上传目录和服务进程的清单写在脚本里。
         let words = deploy("~/it's here", "0af3").command().unwrap();
-        assert_eq!(
-            words,
-            ["sh", "-s", "--", "~/it's here", "Linux-x86_64", "0af3", "7"]
+        assert_eq!(words, ["sh", "-s"]);
+        let script = deploy("~/it's here", "0af3").posix_script().unwrap();
+        assert!(!script.contains('\n'));
+        assert!(
+            script.starts_with(r"dir='~/it'\''s here'; sys="),
+            "{script}"
         );
+        assert!(
+            script.contains("set -- 'Linux-x86_64' '0af3' 7; while"),
+            "{script}"
+        );
+        assert!(!script.contains('@'), "没有留下模板占位符：{script}");
+        // 上传目录为空时写成空的一词，不会在拼接后消失。
+        let empty = deploy("", "0af3").posix_script().unwrap();
+        assert!(empty.starts_with("dir=''; sys="), "{empty}");
 
         let target = Target::new("alice@devbox").unwrap();
         let command = deploy("~/it's here", "0af3").ssh_command(&target, Ssh::default());
@@ -904,13 +955,10 @@ mod tests {
         );
         // 登录 shell 收到的前几个词不加引号，其中没有 cmd、PowerShell 或 POSIX shell 会另作
         // 解释的字符（`;` 只在 POSIX shell 和 PowerShell 中分隔命令）。
-        assert_eq!(
-            args[5..11],
-            ["echo", "winc:os=%OS%", "winc:ps;", "sh", "-s", "--"]
-        );
+        assert_eq!(args[5..], ["echo", "winc:os=%OS%", "winc:ps;", "sh", "-s"]);
+        // 命令行上没有任何需要引用或转义的字符：清单在脚本里。
         let special = ['\'', '"', '<', '>', '|', '&', '$', '`', '\\', '(', ')', '^'];
-        assert!(args[5..11].iter().all(|word| !word.contains(special)));
-        assert_eq!(args[11], r"'~/it'\''s here'");
+        assert!(args[5..].iter().all(|word| !word.contains(special)));
     }
 
     #[test]
@@ -930,7 +978,8 @@ mod tests {
         // POSIX shell：原样输出一行，接着是脚本的输出；脚本先经标准输入送出。
         let (step, sent) = run(b"winc:os=%OS% winc:ps\nwinc:host Linux-x86_64\nwinc:ready\n");
         assert!(matches!(step, Step::Ready(Host::Unix)));
-        assert_eq!(sent, [SCRIPT.as_bytes(), b"\n"].concat());
+        let script = deploy.posix_script().unwrap();
+        assert_eq!(sent, [script.as_bytes(), b"\n"].concat());
         // Git Bash 等：脚本把系统名归为 Windows，登录 shell 是 POSIX shell。
         let (step, _) = run(b"winc:os=%OS% winc:ps\nwinc:host Windows-x86_64\nwinc:ready\n");
         assert!(matches!(step, Step::Ready(Host::Windows(Shell::Posix))));
@@ -956,7 +1005,9 @@ mod tests {
         assert!(!script.contains("Linux"));
 
         let target = Target::new("alice@winbox").unwrap();
-        let command = deploy.windows_ssh_command(&target, Ssh::default()).unwrap();
+        let command = deploy
+            .windows_ssh_command(&target, Ssh::default())
+            .unwrap();
         let args: Vec<_> = command.get_args().map(|a| a.to_str().unwrap()).collect();
         let encoded = args.last().unwrap();
         assert_eq!(args[args.len() - 2], "-EncodedCommand");
@@ -1010,10 +1061,11 @@ mod tests {
     fn the_program_is_sent_only_when_the_script_asks_for_it() {
         let deploy = deploy("", "0af3");
         // 送出的内容中去掉开头的引导脚本，只看上传的程序。
+        let script_len = deploy.posix_script().unwrap().len() + 1;
         let run = |script: &[u8]| {
             let mut sent = Vec::new();
             let step = bootstrap(&mut &*script, &mut sent, &deploy, &|_| {}).unwrap();
-            (step, sent.split_off(SCRIPT.len() + 1))
+            (step, sent.split_off(script_len))
         };
         assert!(matches!(run(b"winc:ready\n"), (Step::Ready(_), sent) if sent.is_empty()));
         assert!(matches!(
