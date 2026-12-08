@@ -371,13 +371,18 @@ pub fn log_commit_menu(
     if !actions.in_log {
         menu.extend([Item(LogShowInLog, true), Separator]);
     }
-    menu.extend([
+    // 复制：四项收进一个子菜单，二级直接写复制的是什么（不带「复制」两个字）。
+    let copy = vec![
         Item(LogCopyOid, true),
         Item(LogCopyShortOid, true),
         Item(LogCopyMessage, true),
         Item(LogCopyPatch, true),
+    ];
+    menu.extend([
+        Submenu(t!("menu-log-copy").to_owned(), copy),
         Item(LogArchive, true),
     ]);
+    // 远程仓库有网页：在浏览器中打开这个提交、复制它的网页链接。
     if actions.web {
         menu.extend([Item(LogOpenInBrowser, true), Item(LogCopyWebLink, true)]);
     }

@@ -610,7 +610,7 @@ fn a_tag_can_be_created_on_a_commit_from_the_log() {
     let oid = app.editor.active().unwrap().log.as_deref().unwrap().commits[2]
         .oid
         .clone();
-    // 右键菜单里有「新建标签…」和「复制短提交号」。
+    // 右键菜单里有「新建标签…」，复制类命令收在「复制…」子菜单里。
     use crate::app::input::context_menu::{CommitActions, log_commit_menu};
     let actions = CommitActions {
         enabled: true,
@@ -624,12 +624,31 @@ fn a_tag_can_be_created_on_a_commit_from_the_log() {
         web: false,
     };
     let menu = log_commit_menu(actions, "main", Vec::new(), &[]);
-    for command in [MenuCommand::LogNewTag, MenuCommand::LogCopyShortOid] {
-        assert!(
-            menu.contains(&MenuEntry::Item(command, true)),
-            "{command:?}"
-        );
+    assert!(
+        menu.contains(&MenuEntry::Item(MenuCommand::LogNewTag, true)),
+        "{menu:?}"
+    );
+    let copy = (menu.iter())
+        .find_map(|entry| match entry {
+            MenuEntry::Submenu(title, items) if *title == winc_i18n::t!("menu-log-copy") => {
+                Some(items.as_slice())
+            }
+            _ => None,
+        })
+        .expect("菜单里有「复制…」子菜单");
+    for command in [
+        MenuCommand::LogCopyOid,
+        MenuCommand::LogCopyShortOid,
+        MenuCommand::LogCopyMessage,
+        MenuCommand::LogCopyPatch,
+    ] {
+        assert!(copy.contains(&MenuEntry::Item(command, true)), "{command:?}");
     }
+    // 一级菜单里不再直接列出这几项。
+    assert!(
+        !menu.contains(&MenuEntry::Item(MenuCommand::LogCopyShortOid, true)),
+        "复制类命令应当只在子菜单里：{menu:?}"
+    );
     app.run_log_commit_command(MenuCommand::LogCopyShortOid, &oid, true);
     assert_eq!(app.clipboard.copied.as_deref(), Some(&oid[..7]));
 
