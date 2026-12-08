@@ -136,14 +136,22 @@ impl App {
 
     /// 处理设置浮层打开时的点击。
     ///
-    /// 点在卡片外面（遮罩上）时关闭设置，不会同时点到下方的内容。正在编辑时，点到输入框
-    /// 以外的地方先离开输入框（见 [`App::settings_leave_field`]），再处理这次点击。
+    /// 点在卡片外面（遮罩上）时浮层保持打开：遮罩只挡住下方的界面，那一下点击不落到下层，
+    /// 也不当作关闭。关闭只由右上角的按钮和 `Esc`、`⌘,`、`⌘W` 等键完成。正在编辑时，点到
+    /// 输入框以外的地方先离开输入框（见 [`App::settings_leave_field`]），再处理这次点击。
     pub(super) fn click_settings(&mut self, x: f32, y: f32) {
         let layout = self.settings_layout();
         let part = self.settings_part_at(x, y);
 
         if !layout.card.contains(x, y) {
-            self.close_settings();
+            // 只当作「点到设置以外的一处空白」：提交正在编辑的输入框、结束录制按键、去掉键盘
+            // 选中的底色；选中的分类和设置项保持不变，浮层不关。
+            if self.settings.editing.is_some() {
+                self.settings_leave_field();
+            }
+            self.cancel_key_edit();
+            self.settings.keyboard = false;
+            self.request_redraw();
             return;
         }
         // 顶部一条的空白处：拖动卡片，正在编辑的输入框保持不变。
